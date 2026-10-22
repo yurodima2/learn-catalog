@@ -9,6 +9,10 @@ interface ResourceCardProps {
 export default function ResourceCard({ resource }: ResourceCardProps) {
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
 
+  function handlePress() {
+    console.log('Натискання перевірено');
+  }
+
   function handleToggle() {
     setIsFavorite(previous => !previous);
   }
@@ -17,18 +21,32 @@ export default function ResourceCard({ resource }: ResourceCardProps) {
     <View style={styles.card}>
       <Text style={styles.title}>{resource.title}</Text>
       <Text style={styles.meta}>Тривалість: {resource.minutes} хв</Text>
-      
+
       {/* Статус обраного */}
       <Text style={styles.status}>
         Статус: {isFavorite ? 'В обраному' : 'Не в обраному'}
       </Text>
 
       <Pressable
-        onPress={handleToggle}
-        style={styles.button}
+        onPress={handlePress}
+        style={({ pressed }) => [
+          styles.button,
+          pressed && styles.buttonPressed,
+        ]}
         accessibilityRole="button"
       >
-        <Text style={styles.buttonText}>
+        <Text style={styles.buttonText}>Перевірити кнопку</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={handleToggle}
+        style={({ pressed }) => [
+          styles.favoriteButton,
+          pressed && styles.buttonPressed,
+        ]}
+        accessibilityRole="button"
+      >
+        <Text style={styles.favoriteButtonText}>
           {isFavorite ? 'Прибрати з обраного' : 'Додати в обране'}
         </Text>
       </Pressable>
@@ -39,8 +57,9 @@ export default function ResourceCard({ resource }: ResourceCardProps) {
 const styles = StyleSheet.create({
   card: {
     padding: 16,
+    minWidth: 0,
     backgroundColor: '#ffffff',
-    borderRadius: 8,
+    borderRadius: 12,
     shadowColor: '#000',
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -61,20 +80,39 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     color: '#007AFF',
-    marginBottom: 8,
+    marginTop: 4,
   },
   button: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#174e45',
     padding: 12,
     minHeight: 48,
-    marginTop: 4,
+    marginTop: 12,
     justifyContent: 'center',
-    alignItems: 'center',
+    alignSelf: 'stretch',
     borderRadius: 6,
   },
   buttonText: {
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  favoriteButton: {
+    backgroundColor: '#e4f6fa',
+    padding: 12,
+    minHeight: 48,
+    marginTop: 8,
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    borderRadius: 6,
+  },
+  favoriteButtonText: {
+    color: '#174e45',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  buttonPressed: {
+    opacity: 0.75,
   },
 });

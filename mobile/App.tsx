@@ -8,7 +8,7 @@ export default function App() {
   const resource: Resource = {
     id: 1,
     title: 'Практика роботи з об\'єктами та масивами у TypeScript',
-    minutes: 45,
+    minutes: 25,
   };
 
   return (
@@ -22,7 +22,7 @@ export default function App() {
             resizeMode="contain"
             accessibilityLabel="Навчальний ресурс"
           />
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <ResourceCard resource={resource} />
           </View>
         </View>
