@@ -52,7 +52,7 @@ export default function CompareScreen({ resources, onBack }: Props) {
       </Pressable>
       <Picker label="Перший ресурс" resources={resources} value={firstId} onChange={setFirstId} />
       <Picker label="Другий ресурс" resources={resources} value={secondId} onChange={setSecondId} />
-      {result && (
+      {result ? (
         <View testID="compare-result" accessibilityLiveRegion="polite">
           <Text style={styles.text}>
             {result.first.title}: {result.first.minutes} хв
@@ -62,6 +62,10 @@ export default function CompareScreen({ resources, onBack }: Props) {
           </Text>
           <Text style={styles.text}>Різниця: {result.diff} хв</Text>
         </View>
+      ) : (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          Виберіть два різні ресурси
+        </Text>
       )}
     </ScrollView>
   );
