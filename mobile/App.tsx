@@ -11,6 +11,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import ResourceCard from './src/components/ResourceCard';
 import ResourceDetails from './src/components/ResourceDetails';
+import CompareScreen from './src/components/CompareScreen';
 import { initialResources } from './src/data/resources';
 import { loadCatalog } from './src/lib/api';
 import {
@@ -26,7 +27,7 @@ import { ConflictError, fetchState, pushState } from './src/lib/sync';
 import config from './src/api-config.json';
 import type { Resource } from './src/types';
 
-type Screen = 'catalog' | 'favorites';
+type Screen = 'catalog' | 'favorites' | 'compare';
 
 function hasContent(data: SavedData) {
   return (
@@ -290,6 +291,16 @@ export default function App() {
     />
   );
 
+  if (screen === 'compare') {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.screen}>
+          <CompareScreen resources={resources} onBack={() => setScreen('catalog')} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
   if (screen === 'favorites') {
     return (
       <SafeAreaProvider>
@@ -387,6 +398,13 @@ export default function App() {
             accessibilityRole="button"
           >
             <Text style={styles.clearText}>Обране ({favoriteIds.length})</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setScreen('compare')}
+            style={styles.diagButton}
+            accessibilityRole="button"
+          >
+            <Text style={styles.clearText}>Порівняти</Text>
           </Pressable>
         </View>
         {loading && (
