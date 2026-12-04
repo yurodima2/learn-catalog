@@ -11,13 +11,46 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import ResourceCard from './src/components/ResourceCard';
 import ResourceDetails from './src/components/ResourceDetails';
-import { resources } from './src/data/resources';
+import { initialResources } from './src/data/resources';
+import { loadCatalog } from './src/lib/api';
+import config from './src/api-config.json';
+import type { Resource } from './src/types';
 
 export default function App() {
+  const [resources, setResources] = useState<Resource[]>(initialResources);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [studentCode, setStudentCode] = useState('');
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [favorites, setFavorites] = useState<Record<number, boolean>>({});
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
+
+  async function refresh(url: string = config.success, timeoutMs = 8000) {
+    setLoading(true);
+    setError('');
+    try {
+      const next = await loadCatalog(url, studentCode, timeoutMs);
+      setResources(next);
+      setHasLoaded(true);
+    } catch (cause) {
+      const message =
+        cause instanceof Error && cause.name === 'AbortError'
+          ? 'Час очікування відповіді минув'
+          : cause instanceof Error
+            ? cause.message
+            : 'Запит не вдався';
+      setError(
+        message +
+          '. Показано ' +
+          (hasLoaded ? 'останній завантажений каталог.' : 'локальні дані.')
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
   function toggleFavorite(id: number) {
     setFavorites(previous => ({
@@ -84,6 +117,78 @@ export default function App() {
           <Text style={styles.heading}>Мій каталог навчання</Text>
         </View>
 
+        <Text style={styles.label}>Індивідуальний код доступу</Text>
+        <TextInput
+          style={styles.input}
+          value={studentCode}
+          onChangeText={setStudentCode}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel="Індивідуальний код доступу"
+          placeholder="Код видає викладач"
+        />
+        {!studentCode.trim() && (
+          <Text style={styles.hint}>
+            Без коду доступна лише локальна перевірка. Код видає викладач.
+          </Text>
+        )}
+        <Pressable
+          onPress={() => refresh()}
+          disabled={loading || !studentCode.trim()}
+          style={({ pressed }) => [
+            styles.refreshButton,
+            (loading || !studentCode.trim()) && styles.disabled,
+            pressed && styles.pressed,
+          ]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.refreshText}>Оновити каталог</Text>
+        </Pressable>
+        {loading && (
+          <Text style={styles.status} accessibilityLiveRegion="polite">
+            Завантаження каталогу…
+          </Text>
+        )}
+        {error !== '' && <Text style={styles.error}>{error}</Text>}
+        <Text style={styles.hint}>
+          {hasLoaded
+            ? 'Дані: серверний каталог.'
+            : 'Дані: локальна перевірка (запасний масив).'}
+        </Text>
+
+        <Pressable
+          onPress={() => setShowDiagnostics(value => !value)}
+          style={styles.diagToggle}
+          accessibilityRole="button"
+        >
+          <Text style={styles.clearText}>
+            {showDiagnostics ? 'Сховати діагностику' : 'Діагностика'}
+          </Text>
+        </Pressable>
+        {showDiagnostics && (
+          <View style={styles.diagRow}>
+            {(
+              [
+                ['empty', () => refresh(config.empty)],
+                ['invalid', () => refresh(config.invalid)],
+                ['error', () => refresh(config.error)],
+                ['slow 500мс', () => refresh(config.slow, 500)],
+              ] as [string, () => void][]
+            ).map(([label, action]) => (
+              <Pressable
+                key={label}
+                onPress={action}
+                disabled={loading || !studentCode.trim()}
+                style={styles.diagButton}
+                accessibilityRole="button"
+              >
+                <Text style={styles.clearText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
         <Text style={styles.label}>Пошук за назвою</Text>
         <TextInput
           style={styles.input}
@@ -123,8 +228,9 @@ export default function App() {
           )}
           ListEmptyComponent={
             <Text style={styles.empty}>
-              За цим запитом нічого не знайдено. Змініть текст пошуку або
-              натисніть «Очистити пошук», щоб побачити всі ресурси.
+              {resources.length === 0
+                ? 'Каталог порожній: сервер повернув 0 ресурсів. Спробуйте оновити пізніше.'
+                : 'За цим запитом нічого не знайдено. Змініть текст пошуку або натисніть «Очистити пошук», щоб побачити всі ресурси.'}
             </Text>
           }
         />
@@ -208,5 +314,32 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#444',
     padding: 16,
+  },
+  hint: { fontSize: 14, color: '#555', marginTop: 6 },
+  status: { fontSize: 16, color: '#174e45', marginTop: 8 },
+  error: { fontSize: 16, color: '#8a1c1c', marginTop: 8, fontWeight: '600' },
+  refreshButton: {
+    backgroundColor: '#174e45',
+    minHeight: 48,
+    marginTop: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 6,
+  },
+  refreshText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  disabled: { opacity: 0.4 },
+  diagToggle: {
+    minHeight: 44,
+    marginTop: 10,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  diagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  diagButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    borderRadius: 6,
+    backgroundColor: '#e4f6fa',
   },
 });
