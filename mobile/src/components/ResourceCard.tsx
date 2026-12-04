@@ -6,12 +6,14 @@ interface ResourceCardProps {
   resource: Resource;
   isFavorite: boolean;
   onToggle: () => void;
+  onOpen: () => void;
 }
 
 export default function ResourceCard({
   resource,
   isFavorite,
   onToggle,
+  onOpen,
 }: ResourceCardProps) {
   function handlePress() {
     console.log('Натискання перевірено');
@@ -36,6 +38,17 @@ export default function ResourceCard({
         accessibilityRole="button"
       >
         <Text style={styles.buttonText}>Перевірити кнопку</Text>
+      </Pressable>
+
+      <Pressable
+        onPress={onOpen}
+        style={({ pressed }) => [
+          styles.button,
+          pressed && styles.buttonPressed,
+        ]}
+        accessibilityRole="button"
+      >
+        <Text style={styles.buttonText}>Відкрити деталі</Text>
       </Pressable>
 
       <Pressable

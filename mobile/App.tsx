@@ -10,11 +10,14 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import ResourceCard from './src/components/ResourceCard';
+import ResourceDetails from './src/components/ResourceDetails';
 import { resources } from './src/data/resources';
 
 export default function App() {
   const [favorites, setFavorites] = useState<Record<number, boolean>>({});
   const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [notes, setNotes] = useState<Record<number, string>>({});
 
   function toggleFavorite(id: number) {
     setFavorites(previous => ({
@@ -23,10 +26,50 @@ export default function App() {
     }));
   }
 
+  function saveNote(id: number, text: string) {
+    setNotes(previous => ({
+      ...previous,
+      [id]: text,
+    }));
+  }
+
   const term = query.trim().toLowerCase();
   const visible = resources.filter(resource =>
     resource.title.toLowerCase().includes(term)
   );
+  const selected = resources.find(resource => resource.id === selectedId);
+
+  if (selectedId !== null) {
+    if (!selected) {
+      return (
+        <SafeAreaProvider>
+          <SafeAreaView style={styles.screen}>
+            <Text style={styles.heading}>Ресурс не знайдено</Text>
+            <Pressable
+              onPress={() => setSelectedId(null)}
+              style={styles.clearButton}
+              accessibilityRole="button"
+            >
+              <Text style={styles.clearText}>До каталогу</Text>
+            </Pressable>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      );
+    }
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.screen}>
+          <ResourceDetails
+            key={selected.id}
+            resource={selected}
+            savedNote={notes[selected.id] ?? ''}
+            onSave={text => saveNote(selected.id, text)}
+            onBack={() => setSelectedId(null)}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -75,6 +118,7 @@ export default function App() {
               resource={item}
               isFavorite={Boolean(favorites[item.id])}
               onToggle={() => toggleFavorite(item.id)}
+              onOpen={() => setSelectedId(item.id)}
             />
           )}
           ListEmptyComponent={
