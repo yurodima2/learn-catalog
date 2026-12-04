@@ -5,6 +5,7 @@ import { Resource } from '../types';
 interface ResourceCardProps {
   resource: Resource;
   isFavorite: boolean;
+  busy?: boolean;
   onToggle: () => void;
   onOpen: () => void;
 }
@@ -12,6 +13,7 @@ interface ResourceCardProps {
 export default function ResourceCard({
   resource,
   isFavorite,
+  busy = false,
   onToggle,
   onOpen,
 }: ResourceCardProps) {
@@ -53,6 +55,7 @@ export default function ResourceCard({
 
       <Pressable
         onPress={onToggle}
+        disabled={busy}
         style={({ pressed }) => [
           styles.favoriteButton,
           pressed && styles.buttonPressed,

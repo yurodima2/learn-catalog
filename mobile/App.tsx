@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -13,8 +13,27 @@ import ResourceCard from './src/components/ResourceCard';
 import ResourceDetails from './src/components/ResourceDetails';
 import { initialResources } from './src/data/resources';
 import { loadCatalog } from './src/lib/api';
+import {
+  emptySaved,
+  readSaved,
+  resetSaved,
+  SavedData,
+  withFavorite,
+  withNote,
+  writeSaved,
+} from './src/lib/storage';
+import { ConflictError, fetchState, pushState } from './src/lib/sync';
 import config from './src/api-config.json';
 import type { Resource } from './src/types';
+
+type Screen = 'catalog' | 'favorites';
+
+function hasContent(data: SavedData) {
+  return (
+    Object.keys(data.favorites).length > 0 ||
+    Object.keys(data.notes).length > 0
+  );
+}
 
 export default function App() {
   const [resources, setResources] = useState<Resource[]>(initialResources);
@@ -23,10 +42,107 @@ export default function App() {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [studentCode, setStudentCode] = useState('');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [favorites, setFavorites] = useState<Record<number, boolean>>({});
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [screen, setScreen] = useState<Screen>('catalog');
+
+  const [saved, setSaved] = useState<SavedData>(emptySaved);
+  const [storageState, setStorageState] = useState<
+    'loading' | 'ready' | 'error'
+  >('loading');
+  const [storageError, setStorageError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [syncStatus, setSyncStatus] = useState('');
+
+  const busyRef = useRef(false);
+  const revisionRef = useRef(0);
+  const syncChain = useRef<Promise<void>>(Promise.resolve());
+  const savedRef = useRef<SavedData>(emptySaved);
+
+  const loadSavedData = useCallback(async () => {
+    setStorageState('loading');
+    setStorageError('');
+    try {
+      const data = await readSaved();
+      savedRef.current = data;
+      setSaved(data);
+      setStorageState('ready');
+    } catch (cause) {
+      setStorageError(
+        cause instanceof Error ? cause.message : 'Не вдалося прочитати дані.'
+      );
+      setStorageState('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSavedData();
+  }, [loadSavedData]);
+
+  async function resetLocal() {
+    await resetSaved();
+    await loadSavedData();
+  }
+
+  async function syncUp(code: string, data: SavedData) {
+    try {
+      setSyncStatus('Синхронізація…');
+      let state;
+      try {
+        state = await pushState(code, revisionRef.current, data);
+      } catch (cause) {
+        if (!(cause instanceof ConflictError)) {
+          throw cause;
+        }
+        const remote = await fetchState(code);
+        state = await pushState(code, remote.revision, data);
+      }
+      revisionRef.current = state.revision;
+      setSyncStatus('Синхронізовано');
+    } catch (cause) {
+      setSyncStatus(
+        'Збережено на пристрої, але не синхронізовано (' +
+          (cause instanceof Error ? cause.message : 'помилка') +
+          ').'
+      );
+    }
+  }
+
+  async function commit(next: SavedData) {
+    if (busyRef.current) {
+      throw new Error('Зачекайте завершення попереднього запису.');
+    }
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await writeSaved(next);
+      savedRef.current = next;
+      setSaved(next);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+    const code = studentCode.trim();
+    if (code) {
+      syncChain.current = syncChain.current.then(() => syncUp(code, next));
+    }
+  }
+
+  async function toggleFavorite(id: number) {
+    setActionError('');
+    try {
+      await commit(withFavorite(savedRef.current, id, !savedRef.current.favorites[id]));
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : 'Не вдалося зберегти обране.'
+      );
+    }
+  }
+
+  async function saveNote(id: number, text: string) {
+    await commit(withNote(savedRef.current, id, text));
+  }
 
   async function refresh(url: string = config.success, timeoutMs = 8000) {
     setLoading(true);
@@ -52,18 +168,32 @@ export default function App() {
     }
   }
 
-  function toggleFavorite(id: number) {
-    setFavorites(previous => ({
-      ...previous,
-      [id]: !previous[id],
-    }));
-  }
-
-  function saveNote(id: number, text: string) {
-    setNotes(previous => ({
-      ...previous,
-      [id]: text,
-    }));
+  async function login() {
+    const code = studentCode.trim();
+    setError('');
+    try {
+      const remote = await fetchState(code);
+      revisionRef.current = remote.revision;
+      if (hasContent(remote.data)) {
+        await writeSaved(remote.data);
+        savedRef.current = remote.data;
+        setSaved(remote.data);
+        setSyncStatus('Синхронізовано');
+      } else if (hasContent(savedRef.current)) {
+        syncChain.current = syncChain.current.then(() =>
+          syncUp(code, savedRef.current)
+        );
+      } else {
+        setSyncStatus('Синхронізовано');
+      }
+    } catch (cause) {
+      setSyncStatus(
+        'Не вдалося прочитати стан із сервера (' +
+          (cause instanceof Error ? cause.message : 'помилка') +
+          '). Працюємо з даними пристрою.'
+      );
+    }
+    await refresh();
   }
 
   const term = query.trim().toLowerCase();
@@ -71,6 +201,44 @@ export default function App() {
     resource.title.toLowerCase().includes(term)
   );
   const selected = resources.find(resource => resource.id === selectedId);
+
+  if (storageState !== 'ready') {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.screen}>
+          <Text style={styles.heading}>Мій каталог навчання</Text>
+          {storageState === 'loading' ? (
+            <Text style={styles.status} accessibilityLiveRegion="polite">
+              Відновлюємо дані…
+            </Text>
+          ) : (
+            <View>
+              <Text style={styles.error}>
+                Не вдалося прочитати збережені дані: {storageError} Запис на
+                пристрої не змінено.
+              </Text>
+              <Pressable
+                onPress={loadSavedData}
+                style={styles.refreshButton}
+                accessibilityRole="button"
+              >
+                <Text style={styles.refreshText}>Повторити читання</Text>
+              </Pressable>
+              <Pressable
+                onPress={resetLocal}
+                style={styles.diagToggle}
+                accessibilityRole="button"
+              >
+                <Text style={styles.clearText}>
+                  Скинути локальні дані (лише ключ цього застосунку)
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   if (selectedId !== null) {
     if (!selected) {
@@ -95,9 +263,64 @@ export default function App() {
           <ResourceDetails
             key={selected.id}
             resource={selected}
-            savedNote={notes[selected.id] ?? ''}
+            savedNote={saved.notes[selected.id] ?? ''}
+            busy={busy}
+            syncStatus={syncStatus}
             onSave={text => saveNote(selected.id, text)}
             onBack={() => setSelectedId(null)}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  const favoriteIds = Object.keys(saved.favorites).map(Number);
+  const favoriteResources = resources.filter(r => saved.favorites[r.id]);
+  const unavailableIds = favoriteIds.filter(
+    id => !resources.some(r => r.id === id)
+  );
+
+  const renderCard = ({ item }: { item: Resource }) => (
+    <ResourceCard
+      resource={item}
+      isFavorite={Boolean(saved.favorites[item.id])}
+      busy={busy}
+      onToggle={() => toggleFavorite(item.id)}
+      onOpen={() => setSelectedId(item.id)}
+    />
+  );
+
+  if (screen === 'favorites') {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.screen}>
+          <Text style={styles.heading}>Обране</Text>
+          <Pressable
+            onPress={() => setScreen('catalog')}
+            style={styles.clearButton}
+            accessibilityRole="button"
+          >
+            <Text style={styles.clearText}>До каталогу</Text>
+          </Pressable>
+          {actionError !== '' && <Text style={styles.error}>{actionError}</Text>}
+          {unavailableIds.map(id => (
+            <Text key={id} style={styles.hint}>
+              Ресурс №{id} зараз недоступний у каталозі (позначку збережено).
+            </Text>
+          ))}
+          <FlatList
+            style={styles.list}
+            data={favoriteResources}
+            extraData={saved}
+            keyExtractor={item => String(item.id)}
+            contentContainerStyle={styles.listContent}
+            renderItem={renderCard}
+            ListEmptyComponent={
+              <Text style={styles.empty}>
+                В обраному поки нічого немає. Відкрийте каталог і натисніть
+                «Додати в обране» біля потрібного ресурсу.
+              </Text>
+            }
           />
         </SafeAreaView>
       </SafeAreaProvider>
@@ -133,24 +356,51 @@ export default function App() {
             Без коду доступна лише локальна перевірка. Код видає викладач.
           </Text>
         )}
-        <Pressable
-          onPress={() => refresh()}
-          disabled={loading || !studentCode.trim()}
-          style={({ pressed }) => [
-            styles.refreshButton,
-            (loading || !studentCode.trim()) && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-          accessibilityRole="button"
-        >
-          <Text style={styles.refreshText}>Оновити каталог</Text>
-        </Pressable>
+        <View style={styles.diagRow}>
+          <Pressable
+            onPress={login}
+            disabled={loading || !studentCode.trim()}
+            style={({ pressed }) => [
+              styles.refreshButton,
+              (loading || !studentCode.trim()) && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={styles.refreshText}>Увійти</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => refresh()}
+            disabled={loading || !studentCode.trim()}
+            style={({ pressed }) => [
+              styles.refreshButton,
+              (loading || !studentCode.trim()) && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={styles.refreshText}>Оновити каталог</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setScreen('favorites')}
+            style={styles.diagButton}
+            accessibilityRole="button"
+          >
+            <Text style={styles.clearText}>Обране ({favoriteIds.length})</Text>
+          </Pressable>
+        </View>
         {loading && (
           <Text style={styles.status} accessibilityLiveRegion="polite">
             Завантаження каталогу…
           </Text>
         )}
         {error !== '' && <Text style={styles.error}>{error}</Text>}
+        {actionError !== '' && <Text style={styles.error}>{actionError}</Text>}
+        {syncStatus !== '' && (
+          <Text style={styles.status} accessibilityLiveRegion="polite">
+            {syncStatus}
+          </Text>
+        )}
         <Text style={styles.hint}>
           {hasLoaded
             ? 'Дані: серверний каталог.'
@@ -215,17 +465,10 @@ export default function App() {
         <FlatList
           style={styles.list}
           data={visible}
-          extraData={favorites}
+          extraData={saved}
           keyExtractor={item => String(item.id)}
           contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <ResourceCard
-              resource={item}
-              isFavorite={Boolean(favorites[item.id])}
-              onToggle={() => toggleFavorite(item.id)}
-              onOpen={() => setSelectedId(item.id)}
-            />
-          )}
+          renderItem={renderCard}
           ListEmptyComponent={
             <Text style={styles.empty}>
               {resources.length === 0
@@ -292,6 +535,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 14,
     justifyContent: 'center',
+    alignSelf: 'flex-start',
     borderRadius: 6,
     backgroundColor: '#e4f6fa',
   },
@@ -321,7 +565,7 @@ const styles = StyleSheet.create({
   refreshButton: {
     backgroundColor: '#174e45',
     minHeight: 48,
-    marginTop: 10,
+    paddingHorizontal: 14,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 6,
@@ -334,7 +578,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignSelf: 'flex-start',
   },
-  diagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  diagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   diagButton: {
     minHeight: 44,
     paddingHorizontal: 12,
