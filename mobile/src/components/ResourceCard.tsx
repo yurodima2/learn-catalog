@@ -1,26 +1,26 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Resource } from '../types';
 
 interface ResourceCardProps {
   resource: Resource;
+  isFavorite: boolean;
+  onToggle: () => void;
 }
 
-export default function ResourceCard({ resource }: ResourceCardProps) {
-  const [isFavorite, setIsFavorite] = useState<boolean>(false);
-
+export default function ResourceCard({
+  resource,
+  isFavorite,
+  onToggle,
+}: ResourceCardProps) {
   function handlePress() {
     console.log('Натискання перевірено');
-  }
-
-  function handleToggle() {
-    setIsFavorite(previous => !previous);
   }
 
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{resource.title}</Text>
-      <Text style={styles.meta}>Тривалість: {resource.minutes} хв</Text>
+      <Text style={styles.meta}>Ресурс №{resource.id} · Тривалість: {resource.minutes} хв</Text>
 
       {/* Статус обраного */}
       <Text style={styles.status}>
@@ -39,7 +39,7 @@ export default function ResourceCard({ resource }: ResourceCardProps) {
       </Pressable>
 
       <Pressable
-        onPress={handleToggle}
+        onPress={onToggle}
         style={({ pressed }) => [
           styles.favoriteButton,
           pressed && styles.buttonPressed,

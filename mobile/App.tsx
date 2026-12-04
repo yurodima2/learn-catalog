@@ -1,31 +1,89 @@
-import React from 'react';
-import { StyleSheet, Text, View, Image } from 'react-native';
+import React, { useState } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  Image,
+  FlatList,
+  Pressable,
+  TextInput,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import ResourceCard from './src/components/ResourceCard';
-import { Resource } from './src/types';
+import { resources } from './src/data/resources';
 
 export default function App() {
-  const resource: Resource = {
-    id: 1,
-    title: 'Практика роботи з об\'єктами та масивами у TypeScript',
-    minutes: 25,
-  };
+  const [favorites, setFavorites] = useState<Record<number, boolean>>({});
+  const [query, setQuery] = useState('');
+
+  function toggleFavorite(id: number) {
+    setFavorites(previous => ({
+      ...previous,
+      [id]: !previous[id],
+    }));
+  }
+
+  const term = query.trim().toLowerCase();
+  const visible = resources.filter(resource =>
+    resource.title.toLowerCase().includes(term)
+  );
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.screen}>
-        <Text style={styles.heading}>Мій каталог навчання</Text>
-        <View style={styles.row}>
+        <View style={styles.header}>
           <Image
             source={require('./assets/resource.png')}
             style={styles.image}
             resizeMode="contain"
             accessibilityLabel="Навчальний ресурс"
           />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <ResourceCard resource={resource} />
-          </View>
+          <Text style={styles.heading}>Мій каталог навчання</Text>
         </View>
+
+        <Text style={styles.label}>Пошук за назвою</Text>
+        <TextInput
+          style={styles.input}
+          value={query}
+          onChangeText={setQuery}
+          accessibilityLabel="Пошук за назвою"
+          placeholder="Введіть частину назви"
+        />
+
+        <View style={styles.summary}>
+          <Text style={styles.count}>Знайдено: {visible.length}</Text>
+          <Pressable
+            onPress={() => setQuery('')}
+            style={({ pressed }) => [
+              styles.clearButton,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={styles.clearText}>Очистити пошук</Text>
+          </Pressable>
+        </View>
+
+        <FlatList
+          style={styles.list}
+          data={visible}
+          extraData={favorites}
+          keyExtractor={item => String(item.id)}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
+            <ResourceCard
+              resource={item}
+              isFavorite={Boolean(favorites[item.id])}
+              onToggle={() => toggleFavorite(item.id)}
+            />
+          )}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              За цим запитом нічого не знайдено. Змініть текст пошуку або
+              натисніть «Очистити пошук», щоб побачити всі ресурси.
+            </Text>
+          }
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -37,19 +95,74 @@ const styles = StyleSheet.create({
     padding: 20,
     backgroundColor: '#f5f5f5',
   },
-  heading: {
-    fontSize: 26,
-    fontWeight: '700',
-    marginBottom: 20,
-    color: '#333',
-  },
-  row: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    marginBottom: 16,
+  },
+  heading: {
+    flex: 1,
+    fontSize: 26,
+    fontWeight: '700',
+    color: '#333',
   },
   image: {
     width: 64,
     height: 64,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 6,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#888',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    color: '#1a1a1a',
+    backgroundColor: '#fff',
+  },
+  summary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginVertical: 12,
+    gap: 12,
+  },
+  count: {
+    fontSize: 16,
+    color: '#333',
+  },
+  clearButton: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    borderRadius: 6,
+    backgroundColor: '#e4f6fa',
+  },
+  clearText: {
+    color: '#174e45',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    gap: 12,
+    paddingBottom: 20,
+  },
+  empty: {
+    fontSize: 16,
+    color: '#444',
+    padding: 16,
   },
 });
